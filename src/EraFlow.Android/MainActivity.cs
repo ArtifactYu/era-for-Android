@@ -46,6 +46,15 @@ public sealed class MainActivity:Activity
     case "play":_ = OpenGame(id);break;
     case "export":pendingGame=id;StartActivityForResult(new Intent(Intent.ActionCreateDocument).AddCategory(Intent.CategoryOpenable).SetType("application/zip").PutExtra(Intent.ExtraTitle,"era-for-Android-存档-"+DateTime.Now.ToString("yyyyMMdd-HHmm")+".zip"),3);break;
     case "restore":pendingGame=id;new AlertDialog.Builder(this).SetTitle("恢复存档").SetMessage("将替换此游戏的同名存档。原存档会先在本机备份。").SetNegativeButton("取消",(_,_)=>{}).SetPositiveButton("选择备份",(_,_)=>PickFile(4)).Show();break;
+    case "config":
+     {
+      // 从游戏库直接编辑配置：不启动游戏本体，只读 emuera.config
+      var g=library.Games.FirstOrDefault(x=>x.Id==id);
+      if(g==null)break;
+      StartActivity(new Intent(this,typeof(ConfigActivity))
+       .PutExtra("path",g.Path).PutExtra("title",FolderName(g.Path)));
+      break;
+     }
     case "delete":ConfirmDelete(id);break;
     case "haptic":web.PerformHapticFeedback(Android.Views.FeedbackConstants.KeyboardTap);break;
     case "about":ShowAbout();break;
