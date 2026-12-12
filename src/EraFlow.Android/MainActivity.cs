@@ -24,7 +24,12 @@ public sealed class MainActivity:Activity
  }
  bool scanned;
  protected override void OnResume(){base.OnResume();openingGame=false;if(library!=null){library.Load();Render();}}
- void Render()=>Platform.Send(this,web,"library",new {games=library.Games.OrderByDescending(g=>g.LastPlayed).Select(g=>new {id=g.Id,name=g.Name,scripts=g.Scripts,images=g.Images,bytes=g.Bytes,lastPlayed=g.LastPlayed,external=g.Source.StartsWith("ext:",StringComparison.Ordinal)}),folder=Prefs.GetString("tree",null)!=null});
+ // 列表模式显示文件夹名：游戏名有时带版本号/副标题，文件夹名往往更直接
+ static string FolderName(string path)
+ {
+  try{var n=new DirectoryInfo(path).Name;return string.IsNullOrEmpty(n)?path:n;}catch{return path;}
+ }
+ void Render()=>Platform.Send(this,web,"library",new {games=library.Games.OrderByDescending(g=>g.LastPlayed).Select(g=>new {id=g.Id,name=g.Name,folderName=FolderName(g.Path),scripts=g.Scripts,images=g.Images,bytes=g.Bytes,lastPlayed=g.LastPlayed,external=g.Source.StartsWith("ext:",StringComparison.Ordinal)}),folder=Prefs.GetString("tree",null)!=null});
  void Message(string text)=>Platform.Send(this,web,"message",text);
  void Progress(string? text)=>Platform.Send(this,web,"progress",text);
  void Receive(string json)=>RunOnUiThread(()=>{
