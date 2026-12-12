@@ -9,6 +9,7 @@ using MinorShift.Emuera.Runtime.Config;
 using MinorShift.Emuera.Runtime.Config.JSON;
 using MinorShift.Emuera.Runtime.Utils.EvilMask;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -711,6 +712,132 @@ namespace MinorShift.Emuera.Api
 		{
 			window?.EnsureRendered();
 			window?.BackBuffer?.Save(path, System.Drawing.ImageFormat.Png);
+		}
+
+
+		// ===== 不启动引擎也能用的配置读写 =====
+
+		/// <summary>
+		/// 起動せずに emuera.config を読み書きするための軽量エントリ。
+		/// Program.Initialize だけで ConfigData が使えるので、描画もスレッドも作らない。
+		/// 戻り値は同じ ConfigEntry だが、こちらは設定画面専用 (ゲーム起動なし)。
+		/// </summary>
+		public static IReadOnlyList<ConfigEntry> ReadConfigFile(string gameDir)
+		{
+			Program.Initialize(gameDir);
+			ConfigData.Instance.LoadConfig();
+			Config.SetConfig(ConfigData.Instance);
+			return CollectConfigEntries();
+		}
+
+		/// <summary>設定を 1 件書き換えて保存する (エンジン起動なし)。</summary>
+		public static bool WriteConfigFile(string gameDir, string key, string value)
+		{
+			Program.Initialize(gameDir);
+			ConfigData.Instance.LoadConfig();
+			Config.SetConfig(ConfigData.Instance);
+			return ApplyConfigEntry(key, value);
+		}
+
+		static IReadOnlyList<ConfigEntry> CollectConfigEntries()
+		{
+			var list = new List<ConfigEntry>();
+			foreach (var pair in ConfigData.Instance.GetConfigNameDic())
+			{
+				AConfigItem? item;
+				try { item = ConfigData.Instance.GetConfigItem(pair.Key); } catch { continue; }
+				if (item == null) continue;
+				string value;
+				try { value = item.ValueToString(); } catch { continue; }
+				string kind = item is ConfigItem<bool> ? "bool"
+					: item is ConfigItem<int> or ConfigItem<long> ? "number" : "text";
+				string text = pair.Value ?? item.Text ?? pair.Key.ToString();
+				int cut = text.IndexOf('/');
+				if (cut > 0) text = text.Substring(0, cut);
+				list.Add(new ConfigEntry(pair.Key.ToString(), text, value, kind));
+			}
+			return list;
+		}
+
+		static bool ApplyConfigEntry(string key, string value)
+		{
+			if (string.IsNullOrEmpty(key)) return false;
+			AConfigItem? item;
+			try { item = ConfigData.Instance.GetConfigItem(key); } catch { return false; }
+			if (item == null) return false;
+			try
+			{
+				if (item is ConfigItem<bool> b)
+					b.Value = value is "1" or "true" or "True" or "YES" or "Yes" or "はい";
+				else if (item is ConfigItem<int> i && int.TryParse(value, out int iv))
+					i.Value = iv;
+				else if (item is ConfigItem<long> l && long.TryParse(value, out long lv))
+					l.Value = lv;
+				else
+					item.SetValue(value);
+			}
+			catch { return false; }
+			try { return ConfigData.Instance.SaveConfig(); } catch { return false; }
+		}
+
+		// ===== 游戏配置 (emuera.config) 的读写 =====
+
+		/// <summary>設定 1 件分のスナップショット。画面側へはこの形で渡す。</summary>
+		public sealed record ConfigEntry(string Key, string Text, string Value, string Kind);
+
+		/// <summary>
+		/// 編集可能な設定項目の一覧を返す。
+		/// Kind は値の種類で、画面側がどの入力 UI を出すかを決めるのに使う:
+		/// "bool" は真偽値、"number" は整数、"text" はその他。
+		/// </summary>
+		public IReadOnlyList<ConfigEntry> GetConfigEntries()
+		{
+			var list = new List<ConfigEntry>();
+			foreach (var pair in ConfigData.Instance.GetConfigNameDic())
+			{
+				AConfigItem? item;
+				try { item = ConfigData.Instance.GetConfigItem(pair.Key); }
+				catch { continue; }
+				if (item == null) continue;
+				string value;
+				try { value = item.ValueToString(); } catch { continue; }
+				string kind = item is ConfigItem<bool> ? "bool"
+					: item is ConfigItem<int> or ConfigItem<long> ? "number"
+					: "text";
+				// 名前にスラッシュ区切りで和英が入っているので、日本語側だけ使う
+				string text = pair.Value ?? item.Text ?? pair.Key.ToString();
+				int cut = text.IndexOf('/');
+				if (cut > 0) text = text.Substring(0, cut);
+				list.Add(new ConfigEntry(pair.Key.ToString(), text, value, kind));
+			}
+			return list;
+		}
+
+		/// <summary>
+		/// 設定を 1 件書き換えて emuera.config へ保存する。
+		/// 呼び出し側で「再起動が必要」な旨を利用者へ伝えること。
+		/// </summary>
+		public bool SetConfigEntry(string key, string value)
+		{
+			if (string.IsNullOrEmpty(key)) return false;
+			AConfigItem? item;
+			try { item = ConfigData.Instance.GetConfigItem(key); }
+			catch { return false; }
+			if (item == null) return false;
+			try
+			{
+				if (item is ConfigItem<bool> b)
+					b.Value = value is "1" or "true" or "True" or "YES" or "Yes" or "はい";
+				else if (item is ConfigItem<int> i && int.TryParse(value, out int iv))
+					i.Value = iv;
+				else if (item is ConfigItem<long> l && long.TryParse(value, out long lv))
+					l.Value = lv;
+				else
+					item.SetValue(value);
+			}
+			catch { return false; }
+			try { return ConfigData.Instance.SaveConfig(); }
+			catch { return false; }
 		}
 
 		public void Dispose()

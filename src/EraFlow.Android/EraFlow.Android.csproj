@@ -2,11 +2,20 @@
  <PropertyGroup>
   <TargetFramework>net10.0-android</TargetFramework><SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
   <OutputType>Exe</OutputType><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
-  <ApplicationId>app.eraflow.android</ApplicationId><ApplicationVersion>3</ApplicationVersion><ApplicationDisplayVersion>1.1.1</ApplicationDisplayVersion>
+  <ApplicationId>app.eraflow.android</ApplicationId>
+  <!-- versionCode は CI が git のコミット数で上書きする (単調増加が必要)。
+       ここはローカルビルド用のフォールバック値。 -->
+  <ApplicationVersion Condition="'$(AppVersionCode)' == ''">4</ApplicationVersion>
+  <ApplicationVersion Condition="'$(AppVersionCode)' != ''">$(AppVersionCode)</ApplicationVersion>
+  <ApplicationDisplayVersion Condition="'$(AppVersionName)' == ''">1.2.0</ApplicationDisplayVersion>
+  <ApplicationDisplayVersion Condition="'$(AppVersionName)' != ''">$(AppVersionName)</ApplicationDisplayVersion>
   <RootNamespace>EraFlow</RootNamespace><PublishTrimmed>false</PublishTrimmed><AndroidLinkMode>None</AndroidLinkMode>
   <RunAOTCompilation>false</RunAOTCompilation><AndroidPackageFormats>apk</AndroidPackageFormats><AndroidUseSharedRuntime>false</AndroidUseSharedRuntime>
   <EmbedAssembliesIntoApk>true</EmbedAssembliesIntoApk>
-  <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64;android-x64</RuntimeIdentifiers>
+  <!-- 手机只需要 arm64-v8a。x64 是给 PC 上的 Android 模拟器用的，
+       而真到 PC 上直接用桌面版 emuera 更合适，不必为它多背一份运行时。
+       需要时用 -p:RuntimeIdentifier=android-x64 单独打。 -->
+  <RuntimeIdentifiers Condition="'$(RuntimeIdentifier)' == ''">android-arm64</RuntimeIdentifiers>
  </PropertyGroup>
  <ItemGroup>
   <ProjectReference Include="../Emuera.WebHost/Emuera.WebHost.csproj"/><ProjectReference Include="../EraFlow.Storage/EraFlow.Storage.csproj"/>

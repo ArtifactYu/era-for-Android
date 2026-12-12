@@ -1,0 +1,106 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 提交数要完整历史，浅克隆只会数到 1
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'microsoft'
+          java-version: '21'
+
+      # versionCode は単調増加が必須 (同じ値だと上書きインストールできない)。
+      # コミット数を使えば CI のたびに必ず増える。
+      - name: Compute version
+        run: |
+          # versionCode 必须单调递增，否则新 APK 装不上旧版。
+          # run_number 每次构建 +1，天然单调，也不依赖 git 历史深度。
+          CODE=${{ github.run_number }}
+          if [ "$CODE" -lt 5 ]; then CODE=5; fi
+          COMMITS=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+          echo "AppVersionCode=$CODE" >> "$GITHUB_ENV"
+          echo "AppVersionName=1.2.$CODE" >> "$GITHUB_ENV"
+          echo "versionCode=$CODE displayVersion=1.2.$CODE commits=$COMMITS"
+
+      # ubuntu-latest runner 自带 Android SDK，无需 setup-android 动作
+      - name: Locate Android SDK
+        run: |
+          echo "--- 预装 SDK 位置 ---"
+          ls -d /usr/local/lib/android/sdk 2>/dev/null || true
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<empty>}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-<empty>}"
+          if [ -z "${ANDROID_SDK_ROOT:-}" ] && [ -z "${ANDROID_HOME:-}" ]; then
+            if [ -d /usr/local/lib/android/sdk ]; then
+              echo "ANDROID_SDK_ROOT=/usr/local/lib/android/sdk" >> $GITHUB_ENV
+            fi
+          fi
+          echo "--- 已装 build-tools / platforms ---"
+          ls /usr/local/lib/android/sdk/build-tools 2>/dev/null || true
+          ls /usr/local/lib/android/sdk/platforms 2>/dev/null || true
+
+      - name: Install .NET Android workload
+        run: |
+          dotnet workload install android
+          dotnet workload list
+
+      - name: Accept Android licenses
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          echo "licenses done"
+
+      - name: Build APK
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "使用 Android SDK: $SDK_ROOT"
+          echo "使用 JDK: $JAVA_HOME"
+          # 只出 arm64-v8a（手机够用；x64 只为 PC 模拟器，另行单独打）
+          dotnet build src/EraFlow.Android/EraFlow.Android.csproj \
+            -c Release \
+            -r android-arm64 \
+            -p:AndroidSdkDirectory="$SDK_ROOT" \
+            -p:JavaSdkDirectory="$JAVA_HOME" \
+            -p:AndroidKeyStore=false \
+            -p:AppVersionCode="$AppVersionCode" \
+            -p:AppVersionName="$AppVersionName"
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: 1
+
+      - name: Locate and collect APK
+        if: always()
+        run: |
+          echo "=== 查找 APK ==="
+          find src/EraFlow.Android/bin -name "*.apk" -type f 2>/dev/null | tee apk-list.txt || true
+          mkdir -p out
+          find src/EraFlow.Android/bin -name "*.apk" -type f -exec cp {} out/ \; 2>/dev/null || true
+          ls -la out/ || true
+          # 确认真的只含 arm64，避免又打出混架构包还当成功
+          for f in out/*.apk; do
+            [ -f "$f" ] || continue
+            python3 tools/check-apk-abi.py "$f" arm64-v8a
+          done
+
+      - name: Upload APK artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: era-for-android-external-dirs
+          path: out/*.apk
+          retention-days: 30
+          if-no-files-found: warn

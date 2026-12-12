@@ -435,6 +435,25 @@ namespace MinorShift.Emuera.WebHost
 		void Send(object payload) => server.Broadcast(JsonSerializer.Serialize(payload));
 
 		/// <summary>
+		/// 編集可能な設定項目をまとめて画面へ送る。
+		/// 画面側は t:"configList" を受けて設定一覧を描き直す。
+		/// </summary>
+		void SendConfigList()
+		{
+			try
+			{
+				var items = engine.GetConfigEntries()
+					.Select(e => new { k = e.Key, text = e.Text, v = e.Value, kind = e.Kind })
+					.ToArray();
+				Send(new { t = "configList", items });
+			}
+			catch (Exception e)
+			{
+				Log?.Invoke("設定一覧の取得に失敗: " + e.Message);
+			}
+		}
+
+		/// <summary>
 		/// 等幅フォントが無いときの注意書き。読み込みは接続より先に終わっているので、
 		/// 起動時ではなく画面が繋がってきたときに送る。
 		/// </summary>
@@ -688,6 +707,21 @@ namespace MinorShift.Emuera.WebHost
 						case "skip":
 							tapResult = engine.MessageSkip();
 							changed = true;   // 選択表示が変わることがあるので必ず反映させる
+							break;
+
+						// ゲーム設定 (emuera.config) の一覧取得。
+						// 画面側の設定画面が開いたときに 1 回だけ呼ばれる
+						case "configList":
+							SendConfigList();
+							break;
+
+						// 設定 1 件の書き換え。保存できたら一覧を送り直して
+						// 画面側の表示を実際の値に同期させる
+						case "configSet":
+							if (engine.SetConfigEntry(
+									root.TryGetProperty("k", out var ck) ? ck.GetString() ?? string.Empty : string.Empty,
+									root.TryGetProperty("v", out var cv) ? cv.GetString() ?? string.Empty : string.Empty))
+								SendConfigList();
 							break;
 
 						case "resize":
